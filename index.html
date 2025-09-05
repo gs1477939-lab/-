@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>Editor de Vídeo Otimizado</title>
+<style>
+  body { font-family: Arial, sans-serif; background:#222; color:#fff; padding:20px; }
+  h1 { text-align: center; margin-bottom: 10px; }
+  input[type="file"], button, select, input[type="color"], input[type="number"], input[type="text"] {
+    margin: 10px 0; padding:10px; font-size:1em; width: calc(100% - 20px);
+  }
+  #videoPreview { display:block; margin:10px auto; max-width:100%; border:2px solid #555; }
+  #canvas { display:block; margin:20px auto; border:2px solid #555; }
+  #controls { max-width: 800px; margin: 20px auto; display:flex; flex-direction:column; gap:15px; }
+  .effect-buttons { display:flex; gap:10px; margin-top:10px; }
+  #downloadLink { display:none; margin: 20px auto; padding:15px; background:#4CAF50; color:#fff; text-decoration:none; border-radius:8px; text-align:center; width:fit-content; font-size:1.2em; }
+  #downloadLink:hover { background:#388E3C; }
+</style>
+</head>
+<body>
+
+<h1>Editor de Vídeo Otimizado & Seguro</h1>
+
+<!-- Upload de vídeo -->
+<input type="file" id="videoInput" accept="video/*" />
+<video id="videoPreview" controls></video>
+<canvas id="canvas" width="640" height="360"></canvas>
+
+<div id="controls">
+  <h3>Configurações</h3>
+  <label>
+    Início (s): <input type="number" id="startTime" min="0" step="0.1" value="0" />
+  </label>
+  <label>
+    Fim (s): <input type="number" id="endTime" min="0" step="0.1" value="5" />
+  </label>
+
+  <label>
+    Legenda: <input type="text" id="legendText" placeholder="Sua legenda aqui" />
+  </label>
+  <label>
+    Cor da Legenda: <input type="color" id="legendColor" value="#FFFFFF" />
+  </label>
+  <label>
+    Posição da Legenda:
+    <select id="legendPosition">
+      <option value="bottom">Inferior</option>
+      <option value="top">Superior</option>
+      <option value="center">Centro</option>
+    </select>
+  </label>
+
+  <h3>Efeitos Visuais</h3>
+  <div class="effect-buttons">
+    <button id="effectBW">Preto e Branco</button>
+    <button id="effectSepia">Sépia</button>
+    <button id="effectInvert">Inverter Cores</button>
+    <button id="effectClear">Remover Efeitos</button>
+  </div>
+
+  <button id="renderBtn">Renderizar & Criar Vídeo</button>
+  <a id="downloadLink">Clique aqui para baixar seu vídeo</a>
+</div>
+
+<script>
+/* Variáveis globais */
+const inputVideo = document.getElementById('videoInput');
+const videoPreview = document.getElementById('videoPreview');
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+
+const startInput = document.getElementById('startTime');
+const endInput = document.getElementById('endTime');
+const legendInput = document.getElementById('legendText');
+const legendColorInput = document.getElementById('legendColor');
+const legendPosSelect = document.getElementById('legendPosition');
+
+const btnEffectBW = document.getElementById('effectBW');
+const btnEffectSepia = document.getElementById('effectSepia');
+const btnEffectInvert = document.getElementById('effectInvert');
+const btnEffectClear = document.getElementById('effectClear');
+
+const btnRender = document.getElementById('renderBtn');
+const downloadLink = document.getElementById('downloadLink');
+
+let video = document.createElement('video');
+let videoLoaded = false;
+
+// Efeitos ativos: controle limpo
+let efeitosAtivos = {
+  grayscale: false,
+  sepia: false,
+  invert: false
+};
+
+/* Funções de validação */
+function validarParametros() {
+  if (!videoLoaded) { alert('Carregue um vídeo primeiro!'); return false; }
+  const start = parseFloat(startInput.value);
+  const end = parseFloat(endInput.value);
+  const dur = video.duration;
+
+  if (isNaN(start) || isNaN(end)) {
+    alert('Os tempos de início e fim devem ser números válidos.');
+    return false;
+  }
+  if (start < 0 || end > dur || start >= end) {
+    alert('Verifique os tempos, eles precisam fazer sentido.');
+    return false;
+  }
+  return true;
+}
+
+/* Loader de vídeo */
+inputVideo.addEventListener('change', () => {
+  const arquivo = inputVideo.files[0];
+  if (!arquivo) return;
+  const urlVideo = URL.createObjectURL(arquivo);
+  video.src = urlVideo;
+  video.controls = true;
+
+  video.onloadedmetadata = () => {
+    videoLoaded = true;
+    startInput.max = video.duration.toFixed(1);
+    endInput.max = video.duration.toFixed(1);
+    endInput.value = video.duration.toFixed(1);
+    alert(`Vídeo carregado: ${video.duration.toFixed(1)} segundos`);
+    // Resetar efeitos
+    efeitosAtivos = { grayscale: false, sepia: false, invert: false };
+  };
+});
+
+/* Efeitos visuais */
+btnEffectBW.onclick = () => { efeitosAtivos = { grayscale: true, sepia: false, invert: false }; };
+btnEffectSepia.onclick = () => { efeitosAtivos = { grayscale: false, sepia: true, invert: false }; };
+btnEffectInvert.onclick = () => { efeitosAtivos = { grayscale: false, sepia: false, invert: true }; };
+btnEffectClear.onclick = () => { efeitosAtivos = { grayscale: false, sepia: false, invert: false }; };
+
+/* Aplicar filtros */
+function aplicarFiltros() {
+  let filtro = '';
+  if (efeitosAtivos.grayscale) filtro += 'grayscale(100%) ';
+  if (efeitosAtivos.sepia) filtro += 'sepia(100%) ';
+  if (efeitosAtivos.invert) filtro += 'invert(100%) ';
+  ctx.filter = filtro.trim() || 'none';
+}
+
+/* Desenhar trecho com legendas e efeitos */
+function desenharTrecho() {
+  if (!validarParametros()) return;
+
+  const start = parseFloat(startInput.value);
+  const end = parseFloat(endInput.value);
+  const dur = end - start;
+  let currentTime = start;
+
+  // Limpa tela antes
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+  // Processo de desenhar quadro por quadro
+  function renderFrame() {
+    if (currentTime >= end || video.paused || video.ended) {
+      alert('Renderização concluída!');
+      criarVideoFinal();
+      return;
+    }
+    video.currentTime = currentTime;
+    video.onseeked = () => {
+      aplicarFiltros();
+      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+
+      // Legenda
+      const legenda = legendInput.value;
+      if (legenda.trim()) {
+        ctx.font = '24px Arial';
+        ctx.fillStyle = legendColorInput.value;
+        ctx.strokeStyle = '#000';
+        ctx.lineWidth = 3;
+        const posY = (() => {
+          switch(legendPosSelect.value){
+            case 'top': return 30;
+            case 'center': return 180;
+            case 'bottom': return 350;
+            default: return 350;
+          }
+        })();
+        ctx.strokeText(legenda, 20, posY);
+        ctx.fillText(legenda, 20, posY);
+      }
+
+      currentTime += 1/30; // frame rate
+      requestAnimationFrame(renderFrame);
+    };
+  }
+
+  // Início
+  video.onloadeddata = () => {
+    renderFrame();
+  };
+  video.currentTime = start;
+}
+
+/* Criar vídeo final */
+function criarVideoFinal() {
+  const stream = canvas.captureStream(30);
+  const recorder = new MediaRecorder(stream, { mimeType: 'video/webm' });
+  const chunks = [];
+
+  recorder.ondataavailable = e => chunks.push(e.data);
+  recorder.onstop = () => {
+    const blob = new Blob(chunks, { type: 'video/webm' });
+    const url = URL.createObjectURL(blob);
+    downloadLink.href = url;
+    downloadLink.download = 'video_editado.webm';
+    downloadLink.style.display = 'block';
+    downloadLink.textContent = 'Clique aqui para baixar seu vídeo!';
+  };
+  recorder.start();
+
+  // Parar após duração do trecho
+  setTimeout(() => { recorder.stop(); }, (parseFloat(endInput.value) - parseFloat(startInput.value)) * 1000 + 500);
+}
+
+/* Evento de clicar no botão de renderizar */
+btnRender.onclick = () => {
+  // validações
+  if (!validarParametros()) return;
+
+  // Dispara processamento
+  downloadLink.style.display = 'none'; // esconder até finalizar
+  desenharTrecho();
+};
+</script>
+
+</body>
+</html>
